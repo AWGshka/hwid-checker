@@ -32,6 +32,56 @@ impl Smbios {
     fn of(&self, kind: u8) -> impl Iterator<Item = &Structure> {
         self.structs.iter().filter(move |s| s.kind == kind)
     }
+
+    pub fn len(&self) -> usize {
+        self.structs.len()
+    }
+
+    /// Whether `copy` is this table as Windows saves it: the system UUID,
+    /// serials and asset tags are blanked there, so blanks count as equal.
+    pub fn matches_copy(&self, copy: &Smbios) -> bool {
+        let blank = |s: &str| s.chars().all(|c| c == ' ' || c == '0');
+        let same = |a: &Structure, b: &Structure| {
+            let uuid = 0x08..0x18;
+            let uuid_blank = a.kind == 1 && b.data.get(uuid.clone()).is_some_and(|u| u.iter().all(|x| *x == 0));
+            a.kind == b.kind
+                && a.data.len() == b.data.len()
+                && a.data.iter().zip(&b.data).enumerate().all(|(i, (x, y))| x == y || uuid_blank && uuid.contains(&i))
+                && a.strings.len() == b.strings.len()
+                && a.strings.iter().zip(&b.strings).all(|(x, y)| x == y || blank(y))
+        };
+        self.len() == copy.len() && self.structs.iter().zip(&copy.structs).all(|(a, b)| same(a, b))
+    }
+
+    /// String at `off` in the first structure of type `kind`.
+    fn first(&self, kind: u8, off: usize) -> String {
+        self.of(kind).next().map(|s| s.str(off)).unwrap_or_default()
+    }
+
+    pub fn uuid(&self) -> String {
+        self.of(1).next().map(|s| format_uuid(self, s)).unwrap_or_default()
+    }
+
+    /// One entry per installed module (size 0 means an empty slot).
+    pub fn memory_serials(&self) -> Vec<String> {
+        self.of(17).filter(|m| u16_at(&m.data, 0x0C).is_some_and(|s| s != 0)).map(|m| m.str(0x18)).collect()
+    }
+
+    /// CPUID leaf 1 EAX of the first processor, as recorded by the firmware.
+    pub fn cpu_signature(&self) -> Option<u32> {
+        u32_at(&self.of(4).next()?.data, 0x08).filter(|v| *v != 0)
+    }
+
+    /// (name, value, where Windows keeps it under `HARDWARE\...\BIOS`)
+    pub fn names(&self) -> [(&'static str, String, &'static str); 5] {
+        [
+            ("System manufacturer", self.first(1, 0x04), "SystemManufacturer"),
+            ("System product", self.first(1, 0x05), "SystemProductName"),
+            ("Board manufacturer", self.first(2, 0x04), "BaseBoardManufacturer"),
+            ("Board product", self.first(2, 0x05), "BaseBoardProduct"),
+            ("BIOS version", self.first(0, 0x05), "BIOSVersion"),
+        ]
+    }
 }
 
 pub fn read() -> Option<Smbios> {
@@ -46,6 +96,13 @@ pub fn read() -> Option<Smbios> {
         return None;
     }
     parse(&buf)
+}
+
+/// The copy of the table that Windows saves in the registry, without serials.
+pub fn read_registry_copy() -> Option<Smbios> {
+    use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
+    const KEY: &str = r"SYSTEM\CurrentControlSet\Services\mssmbios\Data";
+    parse(&crate::util::reg_binary(HKEY_LOCAL_MACHINE, KEY, "SMBiosData")?)
 }
 
 /// `buf` is a RawSMBIOSData: 8-byte header followed by the structure table.
@@ -75,6 +132,23 @@ fn parse(buf: &[u8]) -> Option<Smbios> {
         }
     }
     Some(Smbios { major, minor, structs })
+}
+
+#[cfg(test)]
+#[test]
+fn accepts_only_blanked_copies() {
+    let table = |uuid: u8, version: &str, serial: &str| {
+        let mut data = vec![1, 27, 0, 0];
+        data.extend([0; 4]);
+        data.extend([uuid; 16]);
+        Smbios { major: 3, minor: 3, structs: vec![Structure { kind: 1, data, strings: vec![version.into(), serial.into()] }] }
+    };
+    let firmware = table(7, "V1", "ABC");
+    assert!(firmware.matches_copy(&table(7, "V1", "ABC")));
+    assert!(firmware.matches_copy(&table(0, "V1", "   ")));
+    assert!(!firmware.matches_copy(&table(8, "V1", "   ")));
+    assert!(!firmware.matches_copy(&table(0, "V1", "ABD")));
+    assert!(!firmware.matches_copy(&table(0, "V2", "   ")));
 }
 
 fn section(

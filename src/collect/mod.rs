@@ -1,15 +1,15 @@
 //! Data collectors: each module reads one kind of hardware or software
 //! identifier straight from Windows APIs and returns report sections.
 
-mod cpu;
-mod disks;
+pub mod cpu;
+pub mod disks;
 mod firmware;
 mod gpu;
 mod monitors;
 mod net;
-mod smbios;
+pub mod smbios;
 mod system;
-mod tpm;
+pub mod tpm;
 mod usb;
 mod volumes;
 
@@ -20,6 +20,8 @@ pub fn collect(admin: bool) -> Report {
     let sm = smbios::read();
     let sm = sm.as_ref();
     let adapters = net::adapters();
+    let (tpm_sections, ek) = tpm::read();
+    let integrity = crate::verify::sections(sm, smbios::read_registry_copy().as_ref(), &ek);
     let tabs = [
         (
             Tab::System,
@@ -43,7 +45,8 @@ pub fn collect(admin: bool) -> Report {
             vec![net::mac_section(&adapters), net::gateway_section(&adapters), net::bluetooth_section()],
         ),
         (Tab::Devices, vec![gpu::section(), monitors::section(), usb::section()]),
-        (Tab::Security, vec![tpm::section(), firmware::secure_boot(admin)]),
+        (Tab::Security, tpm_sections.into_iter().chain([firmware::secure_boot(admin)]).collect()),
+        (Tab::Integrity, integrity),
     ];
     let sections = tabs.into_iter().flat_map(|(tab, secs)| report::tag(secs, tab)).collect();
     Report { admin, sections }

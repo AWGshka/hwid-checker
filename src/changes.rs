@@ -79,7 +79,7 @@ pub struct Comparison {
 }
 
 /// Fields that change during normal use and say nothing about the machine.
-const IGNORED: &[&str] = &["link"];
+const IGNORED: &[&str] = &["link", "failed_attempts"];
 
 fn get<'a>(f: &'a Fields, key: &str) -> Option<&'a str> {
     f.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
@@ -104,6 +104,10 @@ pub fn compare(base: &Baseline, now: &Report) -> Comparison {
     let mut changes = Vec::new();
     let mut groups = Vec::new();
     for section in &now.sections {
+        // Derived from identifiers that are compared in their own sections.
+        if section.tab == Tab::Integrity {
+            continue;
+        }
         let mut group = Group { title: section.title, items: section.items.len(), fields: 0, changed: 0, in_snapshot: true };
         // Sections missing from the snapshot (older version) can't be compared.
         let Some((_, old_items)) = base.sections.iter().find(|(k, _)| k == section.key) else {

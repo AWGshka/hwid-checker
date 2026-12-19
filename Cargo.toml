@@ -13,6 +13,10 @@ ratatui = "0.30"
 serde_json = { version = "1", features = ["preserve_order"] }
 unicode-width = "0.2"
 
+[build-dependencies]
+embed-manifest = "1.5"
+winresource = "0.1"
+
 [dependencies.windows]
 version = "0.62"
 features = [

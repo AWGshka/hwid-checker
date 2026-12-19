@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="1024" height="1024">
+  <title>HWID Checker</title>
+  <!-- 64-unit grid: 4-unit strokes, 3-unit gaps, arcs centred on (32, 29) -->
+  <rect width="64" height="64" rx="10" fill="#08090D"/>
+  <g fill="none" stroke-width="4" stroke-linejoin="miter">
+    <path stroke="#FCF0DE" d="M11 58V29A21 21 0 0 1 53 29V44"/>
+    <path stroke="#FCF0DE" d="M29 55H18V29A14 14 0 0 1 46 29V49H55"/>
+    <path stroke="#FF5A00" d="M25 50V29A7 7 0 0 1 39 29V43H30"/>
+  </g>
+</svg>

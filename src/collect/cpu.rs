@@ -21,6 +21,53 @@ pub fn section(sm: Option<&Smbios>) -> Section {
     )
 }
 
+/// CPUID identity for the integrity checks.
+pub struct Signature {
+    pub vendor: String,
+    pub brand: String,
+    /// Leaf 1 EAX of every logical processor in this processor group.
+    pub signatures: Vec<u32>,
+}
+
+#[cfg(target_arch = "x86_64")]
+#[allow(unused_unsafe)]
+pub fn signature() -> Signature {
+    use windows::Win32::System::Threading::{GetCurrentThread, SetThreadAffinityMask};
+    let (vendor, brand, _) = cpuid();
+    // A separate thread, so the caller's affinity stays as it was.
+    let signatures = std::thread::spawn(|| {
+        (0..usize::BITS)
+            .filter(|i| unsafe { SetThreadAffinityMask(GetCurrentThread(), 1 << i) } != 0)
+            .map(|_| unsafe { std::arch::x86_64::__cpuid(1) }.eax)
+            .collect()
+    })
+    .join()
+    .unwrap_or_default();
+    Signature { vendor, brand, signatures }
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+pub fn signature() -> Signature {
+    let (vendor, brand, _) = cpuid();
+    Signature { vendor, brand, signatures: Vec::new() }
+}
+
+/// (family, model, stepping) the way Windows writes them in the registry.
+pub fn decode(eax: u32) -> (u32, u32, u32) {
+    let base = eax >> 8 & 0xF;
+    let family = if base == 0xF { base + (eax >> 20 & 0xFF) } else { base };
+    let low = eax >> 4 & 0xF;
+    let model = if matches!(base, 0x6 | 0xF) { (eax >> 16 & 0xF) << 4 | low } else { low };
+    (family, model, eax & 0xF)
+}
+
+#[cfg(test)]
+#[test]
+fn decodes_signatures() {
+    assert_eq!(decode(0x0087_0F10), (23, 113, 0)); // Ryzen 5 3600
+    assert_eq!(decode(0x0009_0672), (6, 151, 2)); // Core i9-12900K
+}
+
 /// (physical cores, logical processors)
 fn topology() -> (u32, u32) {
     let mut len = 0u32;

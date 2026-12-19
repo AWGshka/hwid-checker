@@ -7,6 +7,11 @@ on:
 permissions:
   contents: write
 
+# One run per branch at a time, so two quick pushes can't both replace the
+# release. A running build finishes; only the newest waiting one follows.
+concurrency:
+  group: build-${{ github.ref }}
+
 jobs:
   build:
     runs-on: windows-latest

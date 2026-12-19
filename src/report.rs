@@ -30,12 +30,22 @@ pub enum Tab {
     Network,
     Devices,
     Security,
+    Integrity,
     Changes,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 8] =
-        [Tab::Overview, Tab::System, Tab::Hardware, Tab::Storage, Tab::Network, Tab::Devices, Tab::Security, Tab::Changes];
+    pub const ALL: [Tab; 9] = [
+        Tab::Overview,
+        Tab::System,
+        Tab::Hardware,
+        Tab::Storage,
+        Tab::Network,
+        Tab::Devices,
+        Tab::Security,
+        Tab::Integrity,
+        Tab::Changes,
+    ];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -46,6 +56,7 @@ impl Tab {
             Tab::Network => "Network",
             Tab::Devices => "Devices",
             Tab::Security => "Security",
+            Tab::Integrity => "Integrity",
             Tab::Changes => "Changes",
         }
     }

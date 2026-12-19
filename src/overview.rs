@@ -52,7 +52,8 @@ fn status(r: &Report) -> Section {
             .add("privileges", if r.admin { "Administrator" } else { "Standard user" })
             .add("tpm", tpm)
             .add("secure_boot", r.first("secure_boot", "state"))
-            .add("mac_addresses", if changed == 0 { "none changed".into() } else { format!("{changed} changed") }),
+            .add("mac_addresses", if changed == 0 { "none changed".into() } else { format!("{changed} changed") })
+            .add("integrity", r.first("integrity", "verdict")),
     )
 }
 

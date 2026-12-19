@@ -7,8 +7,8 @@ use windows::Win32::Foundation::{
     CloseHandle, ERROR_ACCESS_DENIED, ERROR_SUCCESS, GetLastError, HANDLE,
 };
 use windows::Win32::Security::{
-    AdjustTokenPrivileges, GetTokenInformation, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED,
-    TOKEN_ADJUST_PRIVILEGES, TOKEN_ELEVATION, TOKEN_PRIVILEGES, TOKEN_QUERY, TokenElevation,
+    AdjustTokenPrivileges, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES,
+    TOKEN_QUERY,
 };
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
@@ -20,6 +20,7 @@ use windows::Win32::System::Registry::{
     RegEnumKeyExW, RegGetValueW, RegOpenKeyExW,
 };
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use windows::Win32::UI::Shell::IsUserAnAdmin;
 use windows::core::{Error, GUID, PCWSTR, PWSTR};
 
 pub const NA: &str = "N/A";
@@ -249,25 +250,10 @@ pub fn ioctl(h: &Handle, code: u32, input: &[u8], out_len: usize) -> windows::co
 // ---------------------------------------------------------------------------
 // Process token
 
+/// Whether the Administrators group is active in the process token. The token's
+/// elevation flag isn't enough: with UAC off it's set for restricted tokens too.
 pub fn is_admin() -> bool {
-    unsafe {
-        let mut token = HANDLE::default();
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() {
-            return false;
-        }
-        let token = Handle(token);
-        let mut elevation = TOKEN_ELEVATION::default();
-        let mut len = 0u32;
-        GetTokenInformation(
-            token.0,
-            TokenElevation,
-            Some(&mut elevation as *mut _ as *mut c_void),
-            size_of::<TOKEN_ELEVATION>() as u32,
-            &mut len,
-        )
-        .is_ok()
-            && elevation.TokenIsElevated != 0
-    }
+    unsafe { IsUserAnAdmin() }.as_bool()
 }
 
 pub fn enable_privilege(name: PCWSTR) -> bool {

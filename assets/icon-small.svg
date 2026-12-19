@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <title>HWID Checker</title>
+  <!-- For 24 px and below: one arc fewer, edges on whole pixels at 16 px -->
+  <rect width="16" height="16" rx="2.5" fill="#08090D"/>
+  <g fill="none" stroke-width="2" stroke-linejoin="miter">
+    <path stroke="#FCF0DE" d="M3 14V8A5 5 0 0 1 13 8V12"/>
+    <path stroke="#FF5A00" d="M6 13V8A2 2 0 0 1 10 8V11"/>
+  </g>
+</svg>

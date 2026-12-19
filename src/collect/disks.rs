@@ -31,6 +31,76 @@ pub fn section() -> Section {
     s
 }
 
+/// A disk's serial as Windows reports it and as the drive itself does.
+pub struct Identity {
+    pub model: String,
+    pub serial: String,
+    pub bus: String,
+    /// Serial number first, then NVMe namespace IDs. Empty if the drive can't
+    /// be asked.
+    pub drive_ids: Vec<String>,
+}
+
+pub fn identities() -> Vec<Identity> {
+    (0..32)
+        .filter_map(|n| {
+            let h = util::open_device(&format!(r"\\.\PhysicalDrive{n}"), 0).ok()?;
+            let (model, serial, bus) = descriptor(&h)?;
+            // Drives behind RAID controllers and USB adapters aren't asked.
+            let drive_ids = match bus.as_str() {
+                "NVMe" => nvme_ids(&h),
+                "SATA" | "ATA" => ata_serial(&h),
+                _ => Vec::new(),
+            };
+            Some(Identity { model, serial, bus, drive_ids })
+        })
+        .collect()
+}
+
+const ADAPTER_PROTOCOL_PROPERTY: u32 = 49;
+const DEVICE_PROTOCOL_PROPERTY: u32 = 50;
+const PROTOCOL_ATA: u32 = 2;
+const PROTOCOL_NVME: u32 = 3;
+
+/// Asks for the drive's identify data through the documented read-only query,
+/// not a pass-through command, so the storage driver stays in control.
+fn identify(h: &util::Handle, property: u32, protocol: u32, request: u32, sub: u32, len: u32) -> Option<Vec<u8>> {
+    // STORAGE_PROPERTY_QUERY header, then STORAGE_PROTOCOL_SPECIFIC_DATA (40
+    // bytes): protocol, data type (1 = identify), request, sub-request, data
+    // offset, data length. The buffer also has room for the reply.
+    const SPECIFIC: u32 = 40;
+    let mut query = vec![0u8; (8 + SPECIFIC + len) as usize];
+    for (i, v) in [property, 0, protocol, 1, request, sub, SPECIFIC, len].into_iter().enumerate() {
+        query[i * 4..i * 4 + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    let out = util::ioctl(h, IOCTL_STORAGE_QUERY_PROPERTY, &query, query.len()).ok()?;
+    let start = 8 + u32_at(&out, 8 + 16)? as usize;
+    let data = out.get(start..start.checked_add(len as usize)?)?;
+    data.iter().any(|b| *b != 0).then(|| data.to_vec())
+}
+
+fn nvme_ids(h: &util::Handle) -> Vec<String> {
+    let Some(controller) = identify(h, ADAPTER_PROTOCOL_PROPERTY, PROTOCOL_NVME, 1, 0, 4096) else { return Vec::new() };
+    let mut ids = vec![text(&controller[4..24])];
+    if let Some(ns) = identify(h, DEVICE_PROTOCOL_PROPERTY, PROTOCOL_NVME, 0, 1, 4096) {
+        // NGUID and EUI-64
+        ids.extend([&ns[104..120], &ns[120..128]].into_iter().filter(|b| b.iter().any(|x| *x != 0)).map(util::hex));
+    }
+    ids.retain(|s| !s.is_empty());
+    ids
+}
+
+fn ata_serial(h: &util::Handle) -> Vec<String> {
+    let Some(data) = identify(h, ADAPTER_PROTOCOL_PROPERTY, PROTOCOL_ATA, 0, 0, 512) else { return Vec::new() };
+    // Words 10-19, with the two characters in each word swapped.
+    let bytes: Vec<u8> = data[20..40].chunks(2).flat_map(|w| [w[1], w[0]]).collect();
+    Some(text(&bytes)).filter(|s| !s.is_empty()).into_iter().collect()
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).trim_matches(['\0', ' ']).to_string()
+}
+
 /// Parses STORAGE_DEVICE_DESCRIPTOR into (model, serial, bus type).
 fn descriptor(h: &util::Handle) -> Option<(String, String, String)> {
     // STORAGE_PROPERTY_QUERY { StorageDeviceProperty, PropertyStandardQuery, [0] }

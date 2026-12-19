@@ -32,9 +32,13 @@ const IDENT_KEYS: &[&str] = &[
     "serial", "uuid", "id", "mac", "factory", "guid", "disk_id", "ek_sha256", "machine_guid", "product_id",
     "hw_profile_guid", "sus_client_id", "sqm_machine_id", "dhcpv6_duid", "machine_sid", "user_sid",
     "hardware_config", "computer_hardware_id", "digest", "identifier", "address", "digest_before", "digest_now",
+    "public_sha256", "thumbprint", "value", "other_value",
 ];
 const STATUS_KEYS: &[&str] =
-    &["state", "status", "link", "secure_boot", "tpm", "privileges", "mac_status", "mac_addresses", "setup_mode", "result"];
+    &[
+        "state", "status", "link", "secure_boot", "tpm", "privileges", "mac_status", "mac_addresses", "setup_mode",
+        "result", "lockout", "verdict", "integrity",
+    ];
 
 pub fn is_identifier(key: &str) -> bool {
     IDENT_KEYS.contains(&key)
@@ -53,7 +57,7 @@ pub fn label(key: &str) -> String {
             "id" => "ID", "mac" => "MAC", "guid" => "GUID", "sid" => "SID", "uuid" => "UUID", "os" => "OS",
             "ek" => "EK", "sha256" => "SHA-256", "vram" => "VRAM", "fs" => "FS", "sku" => "SKU", "duid" => "DUID",
             "sqm" => "SQM", "usb" => "USB", "cpu" => "CPU", "gpu" => "GPU", "tpm" => "TPM", "dhcpv6" => "DHCPv6",
-            "hw" => "HW", "sus" => "SUS", "vid" => "VID", "pid" => "PID", "lmp" => "LMP",
+            "hw" => "HW", "sus" => "SUS", "vid" => "VID", "pid" => "PID", "lmp" => "LMP", "pcr" => "PCR",
             w => w,
         })
         .collect::<Vec<_>>()
@@ -62,7 +66,7 @@ pub fn label(key: &str) -> String {
 
 /// "NETWORK ADAPTERS" -> "Network adapters", keeping acronyms ("USB devices").
 pub fn title_case(title: &str) -> String {
-    const ACRONYMS: &[&str] = &["CPU", "GPU", "RAM", "TPM", "BIOS", "SMBIOS", "UUID", "USB", "MAC"];
+    const ACRONYMS: &[&str] = &["CPU", "GPU", "RAM", "TPM", "BIOS", "SMBIOS", "UUID", "USB", "MAC", "EK"];
     title
         .split(' ')
         .enumerate()
@@ -82,7 +86,7 @@ fn sentence(key: &str) -> String {
     c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
 
-fn is_placeholder(v: &str) -> bool {
+pub fn is_placeholder(v: &str) -> bool {
     const KNOWN: &[&str] = &[
         "to be filled by o.e.m.", "default string", "system serial number", "system product name",
         "system manufacturer", "base board serial number", "chassis serial number", "not specified",
@@ -99,7 +103,11 @@ fn value_style(key: &str, v: &str) -> Style {
     if STATUS_KEYS.contains(&key) {
         let color = match v {
             _ if v.starts_with("On") || v == "original" || v == "Administrator" || v == "none changed" || v == "identical" => GOOD,
-            "up" => GOOD,
+            "up" | "not locked" | "match" | "no inconsistencies found" => GOOD,
+            "locked out" | "mismatch" => BAD,
+            _ if v.contains(" mismatched") => BAD,
+            _ if v.ends_with("suspicious") => WARN,
+            "unavailable" | "nothing could be checked" => MUTED,
             "down" => MUTED,
             "yes" if key == "setup_mode" => WARN,
             "no" if key == "setup_mode" => GOOD,

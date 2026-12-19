@@ -7,9 +7,10 @@ mod overview;
 mod report;
 mod ui;
 mod util;
+mod verify;
 
 use std::io::{IsTerminal, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use ratatui::text::Line;
 
@@ -20,9 +21,8 @@ use windows::Win32::System::Console::{
     CONSOLE_MODE, ENABLE_VIRTUAL_TERMINAL_PROCESSING, GetConsoleMode, GetStdHandle, STD_OUTPUT_HANDLE, SetConsoleMode,
     SetConsoleOutputCP, SetConsoleTitleW,
 };
-use windows::Win32::UI::Shell::ShellExecuteW;
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows::core::{PCWSTR, w};
+use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
+use windows::core::w;
 
 const HELP: &str = "\
 Usage: hwid_checker [--once] [--json] [--mask] [--no-color] [--compare <snapshot.json>]
@@ -34,8 +34,11 @@ Usage: hwid_checker [--once] [--json] [--mask] [--no-color] [--compare <snapshot
   --compare   compare against a saved snapshot (also: drop a .json onto the exe);
               with --once prints only the differences, exit code 1 if any
 
-Interactive keys: ←/→ or 1-8 switch tabs, ↑/↓ PgUp/PgDn scroll, r refresh,
-m mask identifiers, s save snapshot, c compare with a snapshot, a restart as admin, q quit.";
+Interactive keys: ←/→ or 1-9 switch tabs, ↑/↓ PgUp/PgDn scroll, r refresh,
+m mask identifiers, s save snapshot, c compare with a snapshot, q quit.
+
+Always runs as administrator (Windows shows a UAC prompt). To capture the output
+of --once or --json, run it from an elevated terminal.";
 
 fn main() {
     let (mut once, mut json, mut mask, mut color) = (false, false, false, std::env::var_os("NO_COLOR").is_none());
@@ -58,7 +61,13 @@ fn main() {
         }
     }
 
+    // The manifest makes Windows elevate the exe, but it isn't enforced when
+    // UAC is turned off or a compatibility setting overrides it.
     let admin = util::is_admin();
+    if !admin {
+        eprintln!("HWID Checker must be run as administrator.");
+        std::process::exit(2);
+    }
     if json {
         let report = collect(admin);
         print!("{}", report.to_json(&overview::digest(&report).0));
@@ -78,11 +87,9 @@ fn main() {
         }
     }
     if !once && terminal && std::io::stdin().is_terminal() {
-        let path = baseline.as_ref().map(|b| b.path.clone());
-        match tui::run(&|| collect(admin), baseline) {
-            Ok(tui::Exit::Elevate) => relaunch_elevated(path.as_deref()),
-            Ok(tui::Exit::Quit) => {}
-            Err(e) => eprintln!("terminal error: {e}"),
+        leave_system_dir();
+        if let Err(e) = tui::run(&|| collect(admin), baseline) {
+            eprintln!("terminal error: {e}");
         }
         return;
     }
@@ -126,22 +133,16 @@ fn enable_ansi() -> bool {
     }
 }
 
-/// Restarts elevated, keeping the snapshot being compared against and the
-/// working directory (runas would otherwise start in System32, where `s`
-/// would then save snapshots).
-fn relaunch_elevated(compare: Option<&Path>) {
-    let Ok(exe) = std::env::current_exe() else { return };
-    let exe = util::wide(&exe.to_string_lossy());
-    let params = util::wide(&compare.map(|p| format!("--compare \"{}\"", p.display())).unwrap_or_default());
-    let dir = util::wide(&std::env::current_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default());
-    unsafe {
-        ShellExecuteW(
-            None,
-            w!("runas"),
-            PCWSTR(exe.as_ptr()),
-            PCWSTR(params.as_ptr()),
-            PCWSTR(dir.as_ptr()),
-            SW_SHOWNORMAL,
-        );
+/// "Run as administrator" starts in System32, where `s` would then save
+/// snapshots; use the folder of the exe instead.
+fn leave_system_dir() {
+    let mut buf = [0u16; 260];
+    unsafe { GetSystemDirectoryW(Some(&mut buf)) };
+    let system = util::from_wide(&buf);
+    if std::env::current_dir().is_ok_and(|d| d.to_string_lossy().eq_ignore_ascii_case(&system))
+        && let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let _ = std::env::set_current_dir(dir);
     }
 }
